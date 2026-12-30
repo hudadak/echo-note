@@ -28,3 +28,9 @@ LLM 출력 {operations:[{kind:agenda|action|decision|summary,target_id:string|nu
 2. 확정 발언마다 SQLite에 저장한다. 오디오 원본은 저장하지 않는다. 회의별 worker와 전체 LLM 잠금으로 한 번에 하나의 요청만 보낸다. cursor 이후 최대 10개, 직전 발언 최대 3개, 최근 요약 3개와 구조화 상태를 사용한다. 분석 중 신규 발언은 DB에 누적된다. 종료 시 전체 전사와 구조화 상태를 재검토한다.
 3. Ollama /api/chat의 format에 Pydantic JSON Schema를 전달한다. 결과 복사본에서 필드·상태·대상 ID·실제 인용 ID를 검증한다. 담당자와 기한 원문이 인용 발언에 없으면 채택하지 않는다. 절대 날짜와 시간이 명시된 ISO 형식만 정규화한다. 명시적인 결론을 나타내는 표현이 없으면 제안 또는 논의 중으로 내린다. 같은 주제의 확정값이 달라졌지만 변경 표현이 없으면 충돌로 표시한다.
 4. 파싱이나 검증 실패 시 1회 재시도한다. 실패한 결과는 반영하지 않는다. 수동 수정과 겹치면 새 상태에서 다시 분석한다. 수동 수정은 잠금 처리한다. 누락 정보는 상태로부터 계산하므로 미논의 안건에 근거가 없을 수도 있다.
+
+## 음성 확장
+- GET /api/voice → melo, diarization 설정 유무
+- PATCH /api/meetings/{id}/transcripts/{segment}/speaker → {"text":"이름"}
+- POST /api/meetings/{id}/tts?approved=true → {"text":"화면에 표시된 안내문"} → audio/wav
+- POST /api/meetings/{id}/diarize?approved=true → 완료 회의 전체 PCM16 LE mono 16000 Hz, 최대 30분, 일시정지 제외
