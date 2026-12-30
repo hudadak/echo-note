@@ -80,3 +80,19 @@ ollama pull qwen3:4b-instruct-2507-q4_K_M
 # 터미널 2
 npm --prefix frontend run dev
 ```
+
+
+
+
+## 발표 자료
+### 사용한 모델
+- STT : whisper-large-v3-turbo
+- TTS : MeloTTS-Korean
+- LLM : Ollma Qwen3-4B-Instruct
+  
+#### 새회의
+<img width="1154" height="679" alt="스크린샷 2026-12-30 16 51 11" src="https://github.com/user-attachments/assets/fd875282-f182-48c0-82de-f7ae60fa26f5" />
+#### 회의 기록
+<img width="1154" height="679" alt="스크린샷 2026-12-30 16 51 53" src="https://github.com/user-attachments/assets/725c6f37-7941-4a67-94e0-82fc92982428" />
+
+
