@@ -1,5 +1,9 @@
 # Echo Note · 로컬 AI 회의 도우미
 
+[웹 버전 열기](https://hudadak.github.io/echo-note/) · 설치 없이 회의록 작성, 안건 관리, 브라우저 저장, Markdown·JSON 내보내기를 지원한다. GitHub Pages에서는 GPU 추론을 실행하지 않는다. 같은 브라우저 프로필의 사이트 저장소에 회의록이 남으므로 민감한 내용은 로컬 전용 앱에서 처리한다.
+
+정적 버전은 `npm.cmd --prefix frontend run build -- --mode pages --base /echo-note/ --outDir dist-pages`로 빌드한다. gh-pages 브랜치 루트에 빌드 산출물과 .nojekyll 및 폰트 라이선스만 배포한다.
+
 한 대의 PC에서 마이크·음성 파일, 한국어 전사, 근거 검토, 진행 안내와 회의록을 연결하는 소규모 회의용 서비스다. 브라우저와 FastAPI 모두 워크스테이션에서 실행한다. 서버를 LAN이나 인터넷에 노출하지 않는다.
 
 ## Echo Note 시연 빌드

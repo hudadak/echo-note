@@ -36,6 +36,7 @@ import "@fontsource-variable/noto-sans-kr";
 import "./style.css";
 import { audioInput, type FilePlayback } from "./audio";
 import { Questions, Speaker, VoiceGuide } from "./MeetingTools";
+import { browserOnly, BrowserMeeting, createLocal, saved, LocalAI } from "./pages";
 import type { Meeting, Info as Meta, Mode, Row } from "./types";
 
 const names: Record<string, string> = {
@@ -153,6 +154,10 @@ function Setup({ open }: { open: (id: string) => void }) {
   async function create() {
     setBusy(true);
     try {
+      if (browserOnly) {
+        open(createLocal(title.trim(), values(), agenda.map(t=>t.trim()).filter(Boolean)));
+        return;
+      }
       open(
         (
           await api(base, {
@@ -278,7 +283,7 @@ function Setup({ open }: { open: (id: string) => void }) {
           </section>
         </div>
         <div className="stack">
-          <section className="modes">
+          {browserOnly ? <LocalAI/> : <section className="modes">
             <div className="banner">
               <Wave />
               <h2>
@@ -309,7 +314,7 @@ function Setup({ open }: { open: (id: string) => void }) {
                 </button>
               ))}
             </div>
-          </section>
+          </section>}
           <div className="consent">
             <label>
               <input
@@ -317,20 +322,20 @@ function Setup({ open }: { open: (id: string) => void }) {
                 checked={consent}
                 onChange={(e) => agree(e.target.checked)}
               />
-              모든 참여자가 녹음 및 AI 분석에 동의했습니다.
+              {browserOnly ? "이 브라우저에 회의록을 저장합니다." : "모든 참여자가 녹음 및 AI 분석에 동의했습니다."}
             </label>
             <button
               className="primary wide"
               disabled={busy || !title.trim() || !consent}
               onClick={create}
             >
-              <Mic />
+              {browserOnly ? <FileText/> : <Mic />}
               회의 시작
               <ArrowRight />
             </button>
             <p>
               <LockKeyhole />
-              원음은 저장하지 않습니다. 회의록은 이 기기에 저장되며 앱 내 삭제는 지원하지 않습니다.
+              {browserOnly ? "브라우저 데이터를 지우기 전에 파일로 내보내세요." : "원음은 저장하지 않습니다. 회의록은 이 기기에 저장되며 앱 내 삭제는 지원하지 않습니다."}
             </p>
             {err && <aside>{err}</aside>}
           </div>
@@ -976,6 +981,10 @@ function App() {
   }, [busy, page]);
   useEffect(() => {
     const reload = () => {
+      if(browserOnly) {
+        try {items(saved());} catch {error("브라우저 저장소를 확인하세요.");}
+        return;
+      }
       api(base)
         .then((d) => {
           items(d);
@@ -1030,7 +1039,7 @@ function App() {
             <Monitor />
             로컬 AI 상태
           </strong>
-          {["Whisper", "Ollama"].map((s, i) => {
+          {browserOnly ? <a href="http://127.0.0.1:8002/" rel="noreferrer">내 PC에서 AI 열기 ↗</a> : ["Whisper", "Ollama"].map((s, i) => {
             const ok = i ? health?.ollama : health?.whisper;
             return (
               <div key={s}>
@@ -1056,7 +1065,7 @@ function App() {
           {!page ? "새 회의" : page === "history" ? "회의 기록" : "회의실"}
           <span>
             <ShieldCheck />
-            로컬 전용
+            {browserOnly ? "브라우저 저장" : "로컬 전용"}
           </span>
         </header>
         <div className="view">
@@ -1065,6 +1074,8 @@ function App() {
             <Setup open={open} />
           ) : page === "history" ? (
             <HistoryPage list={list} open={open} />
+          ) : browserOnly ? (
+            <BrowserMeeting key={page} id={page} open={open}/>
           ) : (
             <Workspace key={page} id={page} block={block} />
           )}
