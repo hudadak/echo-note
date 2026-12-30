@@ -81,7 +81,8 @@ ollama pull qwen3:4b-instruct-2507-q4_K_M
 npm --prefix frontend run dev
 ```
 
-
+## 링크
+https://hudadak.github.io/echo-note/
 
 
 ## 발표 자료
