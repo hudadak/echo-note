@@ -92,9 +92,10 @@ https://hudadak.github.io/echo-note/
 - LLM : Ollma Qwen3-4B-Instruct
   
 #### 새회의
-<img width="1154" height="679" alt="스크린샷 2026-12-30 16 51 11" src="https://github.com/user-attachments/assets/fd875282-f182-48c0-82de-f7ae60fa26f5" />
+<img width="1154" height="679" alt="스크린샷 2026-12-30 17 02 56" src="https://github.com/user-attachments/assets/59bb1a5d-40b5-4bcb-8731-460dd45db173" />
+
+#### 회의 화면
+<img width="1154" height="679" alt="스크린샷 2026-12-30 17 03 45" src="https://github.com/user-attachments/assets/ba92a83d-bed3-4f9c-91af-d2b1f05eb87d" />
 
 #### 회의 기록
-<img width="1154" height="679" alt="스크린샷 2026-12-30 16 51 53" src="https://github.com/user-attachments/assets/725c6f37-7941-4a67-94e0-82fc92982428" />
-
-
+<img width="1154" height="679" alt="스크린샷 2026-12-30 17 04 18" src="https://github.com/user-attachments/assets/58b26a2a-f6bd-49d8-b18e-3cd00fcb6571" />
