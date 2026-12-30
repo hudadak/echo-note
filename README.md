@@ -1,8 +1,30 @@
-# Echo Note | 로컬 AI 회의 도우미
+# Echo Note | 음성 회의 도우미
 
-회의 중 발언을 한국어로 기록하고, 안건과 결정 사항, 담당자와 마감 기한을 원문과 연결합니다. 진행자 모드에서는 사용자가 승인한 안내만 소리 내어 읽습니다.
+**[Vercel 시연 열기](https://echo-note-seong121.vercel.app/) · [브라우저 버전 설치 및 배포](vercel-app/README.md) · [Windows 음성 설정](docs/audio.md)**
 
-**[음성 설정](docs/audio.md) · [API 명세](docs/contract.md) · [시연 가이드](docs/demo.md) · [검증 기록](docs/verification.md)**
+회의 중 발언을 한국어로 기록하고, 업무·기한·결정 사항을 근거 발언과 연결합니다. 브라우저 버전의 진행자 모드는 대화가 잠시 멈췄을 때 빠진 정보를 질문합니다.
+
+## 자동 음성 개입 시연
+
+1. [시연 페이지](https://echo-note-seong121.vercel.app/)에서 새 회의를 만들고 **진행자**를 선택합니다.
+2. **자동 개입**이 켜진 상태에서 녹음을 시작하거나 발언을 직접 입력합니다.
+3. “발표 자료는 오후 5시까지 준비하자”라고 말한 뒤 잠시 기다립니다.
+4. 담당자가 없으면 “발표 자료 관련해서, 누가 맡을까요?”라고 묻습니다. 안내 중에는 마이크 입력을 멈추고 안내가 끝나면 다시 듣습니다.
+
+기기에 한국어 음성이 없으면 안내문이 화면에 표시됩니다. **음성 중지**는 현재 재생을 끄고, **자동 개입**을 해제하면 이후 질문도 멈춥니다.
+
+## 실행 버전 선택
+
+| 구분 | [Vercel 브라우저 버전](vercel-app/) | Windows 워크스테이션 버전 |
+| --- | --- | --- |
+| 실행 | 링크 접속 또는 Vite | FastAPI와 React |
+| 발언 감지 및 전사 | 음량 기준, Whisper Tiny | Silero VAD, Whisper Large V3 Turbo |
+| 회의 분석 | 한국어 키워드와 시간 표현 규칙 | Ollama와 Qwen |
+| 진행자 | 자동 질문, 수동 안내 | 사용자 승인 후 안내 |
+| 데이터 저장 | 접속한 브라우저의 localStorage | 서버의 SQLite |
+| 코드 | [개입 판단](vercel-app/src/facilitator.ts) · [발언 처리](vercel-app/src/browser.ts) | [음성 처리](backend/audio.py) · [분석](backend/analysis.py) |
+
+웹 시연은 Windows 서버에 연결하지 않습니다. 다른 기기에서 같은 링크를 열어도 회의 기록은 공유되지 않습니다.
 
 ## 개발 영역
 
@@ -12,7 +34,7 @@
 | feature/llm-agent | 회의 분석, 안건과 결정 추적, 출력 규격 | [분석](backend/analysis.py) · [데이터 모델](backend/schema.py) |
 | 공통 | 회의 API, 화면, 기록 저장 | [FastAPI](backend/main.py) · [React](frontend/src/main.tsx) · [저장소](backend/store.py) |
 
-## 음성 기능
+## Windows 버전 음성 기능
 
 브라우저가 마이크 입력을 16 kHz 모노 PCM으로 변환합니다. 서버는 WebSocket으로 32ms씩 받아 Silero VAD로 발언을 구분하고, Whisper Large V3 Turbo로 전사합니다. 발언마다 ID와 시간 범위를 저장해 분석 결과에서 원문을 확인할 수 있습니다.
 
