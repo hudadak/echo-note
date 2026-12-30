@@ -624,3 +624,9 @@ form p {
     font-size: 13px;
   }
 }
+
+.voicebox {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:12px 0;font-size:14px}
+.voicebox p {width:100%;line-height:1.65}
+.voicebox select {max-width:100%;padding:8px;border-radius:8px;background:white}
+.voicebox input[type=checkbox]{width:auto;accent-color:#087763}
+.voicebox button,button.speaker-edit {display:inline-flex;color:#006958;background:#e4f5ee;border-radius:8px;padding:5px 10px;font-size:13px;overflow-wrap:anywhere}

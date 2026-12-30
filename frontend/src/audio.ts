@@ -3,6 +3,8 @@ export async function microphone(
   start: () => Promise<void>,
   lost: () => void,
   level: (n: number) => void,
+  deviceId: string,
+  onFrame: (data:ArrayBuffer)=>void,
 ) {
   const ctx = new AudioContext({ sampleRate: 16000 });
   let stream: MediaStream | undefined;
@@ -16,7 +18,7 @@ export async function microphone(
   try {
     await ctx.resume();
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true },
+      audio: { deviceId: deviceId ? {exact:deviceId} : undefined, channelCount: 1, echoCancellation: true },
     });
     const track = stream.getAudioTracks()[0];
     await ctx.audioWorklet.addModule("/pcm.js");
@@ -41,6 +43,7 @@ export async function microphone(
         return;
       }
       socket.send(data);
+      onFrame(data);
       let max = 0;
       for (const x of new Int16Array(data)) max = Math.max(max, Math.abs(x));
       level(Math.min(100, max / 100));
