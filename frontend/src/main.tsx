@@ -34,7 +34,8 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/noto-sans-kr";
 import "./style.css";
-import { microphone } from "./audio";
+import { audioInput, type FilePlayback } from "./audio";
+import { Questions, Speaker, VoiceGuide } from "./MeetingTools";
 import type { Meeting, Info as Meta, Mode, Row } from "./types";
 
 const names: Record<string, string> = {
@@ -329,7 +330,7 @@ function Setup({ open }: { open: (id: string) => void }) {
             </button>
             <p>
               <LockKeyhole />
-              음성은 이 기기에서만 처리되며 저장되지 않습니다.
+              원음은 저장하지 않습니다. 회의록은 이 기기에 저장되며 앱 내 삭제는 지원하지 않습니다.
             </p>
             {err && <aside>{err}</aside>}
           </div>
@@ -503,6 +504,9 @@ function Item({
           {row.assignee || "담당자 미정"} · {row.deadline_raw || "기한 미정"}
         </p>
       )}
+      {"task" in row && row.deadline_history?.map((h,i)=>
+        <p key={i}>기한 변경 · {h.previous} → {h.current}</p>)}
+      {"task" in row && row.proposed_deadline && <p>변경 제안 · {row.proposed_deadline} (미확정)</p>}
       {row.evidence_ids.map((id) => (
         <button key={id} className="source" onClick={() => jump(id)}>
           ↗ {id}
@@ -524,8 +528,39 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
     [guide, show] = useState(""),
     [level, meter] = useState(0);
   const socket = useRef<WebSocket | null>(null),
-    mic = useRef<Awaited<ReturnType<typeof microphone>> | null>(null),
+    mic = useRef<Awaited<ReturnType<typeof audioInput>> | null>(null),
     tail = useRef<HTMLDivElement>(null);
+  const [playback, choose] = useState<FilePlayback | null>(null);
+  const [elapsed, progress] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const [devices, listDevices] = useState<MediaDeviceInfo[]>([]);
+  const [device, selectDevice] = useState("");
+  const [features, feature] = useState({windows:false,diarization:false});
+  const [reading, read] = useState(false);
+  const [notify, alerts] = useState(true);
+  const [retain, keep] = useState(false);
+  const [count, speakers] = useState(2);
+  const frames = useRef<ArrayBuffer[]>([]);
+  const [grouping, group] = useState(false);
+  useEffect(()=>{
+    api("/api/voice").then(feature).catch(()=>{});
+    const media=navigator.mediaDevices;
+    const scan=()=>media?.enumerateDevices().then(ds=>listDevices(ds.filter(d=>d.kind==="audioinput"))).catch(()=>{});
+    scan();
+    media?.addEventListener("devicechange",scan);
+    return ()=>media?.removeEventListener("devicechange",scan);
+  },[recording]);
+  async function labelAudio(){
+    group(true); error("");
+    try {
+      const r=await fetch(path+"/diarize?approved=true&speakers="+count,{
+        method:"POST",body:new Blob(frames.current)
+      });
+      if(!r.ok) throw Error((await r.json()).detail);
+      frames.current=[];keep(false);
+    }catch(e){error((e as Error).message);}
+    finally{group(false);}
+  }
   useEffect(() => {
     const ws = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
@@ -573,18 +608,38 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
     wait(true);
     error("");
     try {
-      mic.current = await microphone(
+      let collecting = retain;
+      mic.current = await audioInput(
         socket.current!,
         () => api(path + "/start", {}),
         () => {
-          error("마이크 또는 네트워크 연결을 확인하세요.");
+          error("입력 장치 또는 서버 연결을 확인하세요.");
           void stop("pause");
         },
         meter,
+        playback,
+        progress,
+        () => void stop("stop"),
+        device,
+        data=>{
+          if(!collecting) return;
+          if(frames.current.length>=56250){
+            collecting=false;
+            frames.current=[];
+            keep(false);
+            error("화자 구분용 30분 한도 초과 · 직접 지정하세요.");
+            return;
+          }
+          frames.current.push(data);
+        },
       );
       record(mic.current.name || "기본 마이크");
     } catch (e) {
-      error("마이크 연결 실패 · " + (e as Error).message);
+      const cause = (e as Error).name;
+      error(playback ? "파일 재생 실패 · " + (e as Error).message :
+        cause==="NotAllowedError" ? "브라우저에서 마이크 권한을 허용하세요." :
+        cause==="NotFoundError" ? "마이크가 없습니다. 음성 파일 또는 직접 입력을 사용하세요." :
+        "마이크 연결 실패 · "+(e as Error).message);
     } finally {
       wait(false);
     }
@@ -635,17 +690,20 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
       <div className="heading">
         <div>
           <p>
-            {done ? "회의록" : names[m.status]} · {fmt(m.created_at)} ·{" "}
+            {done ? (m.final ? "최종 회의록" : "회의록 초안") : names[m.status]} · {fmt(m.created_at)} ·{" "}
             {m.participants.join(", ") || "참여자 미등록"}
           </p>
           <h1>{m.title}</h1>
         </div>
         {done ? (
           <div className="row">
+            {m.final && (m.reviewed ? <small>검토 완료</small> :
+              <button className="primary" disabled={!online || grouping}
+                onClick={()=>api(path+"/review",{}).catch(e=>error(e.message))}>검토 완료로 표시</button>)}
             {["md", "json"].map((f) => (
               <a key={f} href={path + "/export?format=" + f}>
                 <Download />
-                {f.toUpperCase()}
+                {!m.final && "초안 "}{f.toUpperCase()}
               </a>
             ))}
           </div>
@@ -670,24 +728,48 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
       </div>
       {!done && (
         <div className="controls">
+          {!recording && (
+            <>
+              <input hidden type="file" accept="audio/*,.mp3,.wav,.m4a" ref={picker}
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    choose({file, offset: 0});
+                    progress(0);
+                    error("");
+                  }
+                  e.target.value = "";
+                }} />
+              <button disabled={busy} onClick={() => playback ? choose(null) : picker.current?.click()}>
+                {playback ? "마이크로 전환" : "음성 파일 선택"}
+              </button>
+              {!playback && devices.length>0 && <select aria-label="마이크 장치" disabled={busy} value={device} onChange={e=>selectDevice(e.target.value)}>
+                <option value="">기본 마이크</option>
+                {devices.filter(d=>d.deviceId).map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label || "입력 장치 "+(i+1)}</option>)}
+              </select>}
+            </>
+          )}
           {recording ? (
             <>
               <Mic />
               <div className="device" title={recording}>
-                듣는 중 · {recording}
+                {playback ? "재생 중" : "듣는 중"} · {recording}
               </div>
               <meter value={level} max={100} />
             </>
           ) : (
             <>
               <MicOff />
-              {busy ? "음성 모델 및 녹음 처리 중…" : "마이크 연결 안 됨"}
+              <div className="device" title={playback?.file.name}>
+                {busy ? "음성 처리 중…" : playback?.file.name ?? (devices.length?"마이크 대기":"입력 장치 미확인")}
+              </div>
             </>
           )}
+          {playback?.buffer && <small>{duration(elapsed * 1000)} / {duration(playback.buffer.duration * 1000)}</small>}
           <span>{stt}</span>
           <button
             className="primary"
-            disabled={!online || busy}
+            disabled={!online || busy || (reading && !recording)}
             onClick={() => (recording ? stop("pause") : start())}
           >
             {recording ? (
@@ -698,7 +780,7 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
             ) : (
               <>
                 <Play />
-                {m.status === "paused" ? "녹음 재개" : "녹음 시작"}
+                {playback ? (elapsed ? "이어 재생" : "재생 및 분석") : m.status === "paused" ? "녹음 재개" : "녹음 시작"}
               </>
             )}
           </button>
@@ -708,7 +790,24 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
           </button>
         </div>
       )}
-      {err && <aside>{err}</aside>}
+      {!done && !recording && !busy && m.audio_ms===0 && <label className="option-line">
+        <input type="checkbox" checked={retain} onChange={e=>{keep(e.target.checked);frames.current=[];}}/>
+        화자 구분용 음성 임시 보관에 동의합니다 (이 화면의 메모리에서만 최대 30분)
+      </label>}
+      {done && retain && frames.current.length>0 && <div className="controls">
+        <select aria-label="화자 수" value={count} onChange={e=>speakers(Number(e.target.value))}>
+          {features.diarization && <option value={0}>로컬 pyannote</option>}
+          {[2,3,4,5,6].map(n=><option key={n} value={n}>화자 {n}명</option>)}
+        </select>
+        <button disabled={grouping} onClick={labelAudio}>{grouping?"화자 구분 중…":"승인하고 화자 구분"}</button>
+        <button disabled={grouping} onClick={()=>{frames.current=[];keep(false);}}>임시 음성 비우기</button>
+        <p>실험 기능 · 음색에 따른 추정입니다. 발언에서 이름을 직접 확인하세요.</p>
+      </div>}
+      {!done && playback && <p role="status">파일이 끝나면 회의가 자동 종료됩니다. 일시정지한 뒤 이 화면에서 이어 재생할 수 있습니다.</p>}
+      {err && <aside role="alert">{err}</aside>}
+      {done && work && !m.final && (
+        <aside role="status">마지막 발언까지 검토하고 있습니다. 최종 분석 완료 후 내려받으세요.</aside>
+      )}
       {(m.error || (done && m.transcripts.length > 0 && !m.final && !work)) && (
         <aside>
           {m.error || "최종 분석 대기 중입니다."}{" "}
@@ -742,9 +841,10 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
             {m.transcripts.map((t) => (
               <article key={t.id} id={t.id}>
                 <p>
-                  {t.speaker}　{duration(t.start_ms)} – {duration(t.end_ms)}　
+                  {duration(t.start_ms)} – {duration(t.end_ms)}{" · "}
                   {t.id}
                 </p>
+                <Speaker row={t} path={path} names={m.participants}/>
                 {t.text}
               </article>
             ))}
@@ -799,11 +899,17 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
               >
                 진행 상황 안내
               </button>
-              <p>텍스트 전용 · 음성 응답 미지원</p>
+              <VoiceGuide m={m} path={path} enabled={features.windows}
+                playback={!!playback && !!recording}
+                disabled={busy || !online || (!playback && (!!recording || m.status==="live"))} active={read}/>
               {guide}
             </div>
           )}
-          {(done || m.mode !== "silent") && !!m.suggestions.length && (
+          {!!m.transcripts.length && <Questions path={path} rows={m.transcripts}/>}
+          {!done && m.mode!=="silent" && <label className="option-line">
+            <input type="checkbox" checked={notify} onChange={e=>alerts(e.target.checked)}/> 확인 제안 표시
+          </label>}
+          {(done || (notify && m.mode !== "silent")) && !!m.suggestions.length && (
             <div className="suggest">
               <strong>확인 필요</strong>
               {m.suggestions.map((s, i) => (
@@ -891,7 +997,7 @@ function App() {
           <i>
             <AudioLines />
           </i>
-          모아
+          Echo Note
         </div>
         <button
           disabled={busy}

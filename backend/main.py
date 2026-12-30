@@ -1,4 +1,4 @@
-import asyncio, json
+import asyncio, json, os
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import (
@@ -13,9 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import ValidationError
 import httpx
-from . import audio, store
+from . import audio, store, voice
+from .diarization import assign, acoustic_turns
+from .questions import answer
 from .schema import Meeting, Setup, Agenda, Transcript, Strict, Text
-from .analysis import analyze, refresh, normalize, HOST, MODEL, groups
+from .analysis import analyze, refresh, normalize, HOST, MODEL, groups, record_deadline
 
 app = FastAPI(docs_url=None, redoc_url=None)
 hosts = ["127.0.0.1", "localhost", "testserver"]
@@ -68,7 +70,7 @@ async def emit(id, **data):
         try:
             await asyncio.wait_for(ws.send_json(data), 3)
         except (RuntimeError, TimeoutError, WebSocketDisconnect, OSError):
-            peers[id].discard(ws)
+            peers.get(id, set()).discard(ws)
 
 
 async def commit(m):
@@ -223,6 +225,92 @@ async def guide(id: str):
     )
 
 
+@app.get("/api/voice")
+async def features():
+    return {
+        "windows": voice.configured("WINDOWS"),
+        "diarization": voice.configured("DIARIZATION"),
+    }
+
+
+@app.post(one + "/ask")
+async def ask(id: str, body: Note):
+    m = await get(id)
+    try:
+        return await answer(m, body.text)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise HTTPException(503, "로컬 질문 처리 실패. Ollama 상태를 확인하세요.")
+
+
+@app.patch(one + "/transcripts/{segment}/speaker")
+async def speaker(id: str, segment: str, body: Note, group: bool = False):
+    m = await get(id)
+    row = next((r for r in m.transcripts if r.id == segment), None)
+    if not row:
+        raise HTTPException(404, "발언을 찾을 수 없습니다.")
+    if len(body.text) > 50 or "\n" in body.text or "\r" in body.text:
+        raise HTTPException(422, "이름은 한 줄, 50자 이내로 입력하세요.")
+    if group:
+        label = row.speaker
+        if not label.startswith(("화자 ", "SPEAKER_")):
+            raise HTTPException(422, "자동 구분한 화자만 일괄 지정할 수 있습니다.")
+        for other in m.transcripts:
+            if other.speaker == label:
+                other.speaker = body.text
+    else:
+        row.speaker = body.text
+    m.reviewed = False
+    return await commit(m)
+
+
+@app.post(one + "/tts")
+async def speech(id: str, body: Note, approved: bool = False, playback: bool = False):
+    m = await get(id)
+    file_only = playback and m.status == "live" and set(recorders) == {id}
+    if (
+        not approved
+        or m.mode != "facilitator"
+        or (not file_only and (m.status not in ("paused", "ready") or recorders))
+    ):
+        raise HTTPException(409, "녹음을 멈추고 진행자 모드에서 승인하세요.")
+    if body.text != (await guide(id))["text"].strip():
+        raise HTTPException(409, "최신 안내를 다시 확인하세요.")
+    return Response(
+        await voice.process("WINDOWS", body.text.encode()), media_type="audio/wav"
+    )
+
+
+@app.post(one + "/diarize")
+async def diarize(id: str, req: Request, approved: bool = False, speakers: int = 0):
+    m = await get(id)
+    if not approved or m.status != "completed":
+        raise HTTPException(409, "종료 후 화자 분리를 승인하세요.")
+    size = m.audio_ms * 32
+    if not 0 < size <= voice.limit or req.headers.get("content-length") != str(size):
+        raise HTTPException(422, "회의 오디오 길이가 다르거나 30분을 초과했습니다.")
+    if speakers:
+        if not 2 <= speakers <= 6:
+            raise HTTPException(422, "화자 수는 2~6명입니다.")
+        turns = await asyncio.to_thread(acoustic_turns, m.transcripts, await req.body(), speakers)
+        if not turns:
+            raise HTTPException(422, "구분할 수 있는 발언이 부족합니다. 화자를 직접 지정하세요.")
+    else:
+        turns = await voice.process("DIARIZATION", await req.body())
+    m = await get(id)
+    assign(m.transcripts, turns)
+    m.reviewed = False
+    return await commit(m)
+
+
+@app.post(one + "/review")
+async def review(id: str):
+    m = await get(id)
+    if m.status != "completed" or not m.final:
+        raise HTTPException(409, "최종 분석이 끝난 뒤 확인하세요.")
+    m.reviewed = True
+    return await commit(m)
+
+
 @app.patch(one)
 @app.patch(one + "/mode")
 async def edit(id: str, body: dict):
@@ -230,7 +318,7 @@ async def edit(id: str, body: dict):
     if body.keys() - {"title", "mode", "participants"}:
         raise HTTPException(422, "허용되지 않는 필드")
     try:
-        return await commit(Meeting(**{**m.model_dump(), **body}))
+        return await commit(Meeting(**{**m.model_dump(), **body, "reviewed": False}))
     except ValidationError:
         raise HTTPException(422, "입력값 확인 필요")
 
@@ -245,17 +333,21 @@ async def update(id: str, group: str, item_id: str, body: dict):
     row = next((x for x in rows if x.id == item_id), None)
     if not row:
         raise HTTPException(404)
-    if {"id", "locked", "deadline"} & body.keys():
+    if {"id", "locked", "deadline", "proposed_deadline", "deadline_history", "proposal_ids"} & body.keys():
         raise HTTPException(422, "읽기 전용 필드")
     try:
-        if "deadline_raw" in body:
+        if field == "action_items" and "deadline_raw" in body:
             body["deadline"] = normalize(body["deadline_raw"])
+            if row.deadline_raw and body["deadline_raw"] and row.deadline_raw != body["deadline_raw"]:
+                record_deadline(row, body["deadline_raw"], body.get("evidence_ids", row.evidence_ids), body)
+            body.update(proposed_deadline=None, proposal_ids=[])
         obj = type(row)(**{**row.model_dump(), **body, "locked": True})
         if set(obj.evidence_ids) - {t.id for t in m.transcripts}:
             raise ValueError()
     except (TypeError, ValueError):
         raise HTTPException(422, "근거 ID 또는 입력값을 확인하세요.")
     rows[rows.index(row)] = obj
+    m.reviewed = False
     return await commit(m)
 
 
@@ -381,10 +473,12 @@ async def stream(ws: WebSocket, id: str):
         except RuntimeError:
             pass
     finally:
-        peers[id].discard(ws)
+        peers.get(id, set()).discard(ws)
         await drain()
+        if not peers.get(id):
+            peers.pop(id, None)
 
 
-dist = Path(__file__).resolve().parents[1] / "frontend/dist"
+dist = Path(os.environ.get("ECHO_DIST", Path(__file__).resolve().parents[1] / "frontend/dist"))
 if dist.exists():
     app.mount("/", StaticFiles(directory=dist, html=True))

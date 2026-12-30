@@ -446,9 +446,18 @@ input[type="checkbox"] {
 }
 .controls {
   margin-bottom: 20px;
+  flex-wrap: wrap;
   padding: 15px 20px;
   font-size: 13px;
 }
+.controls select { width: auto; max-width: 230px; }
+.heading .row, article .line { flex-wrap: wrap; }
+.meeting-tools { margin: 15px 0; padding: 14px; background: #f2f7f6; border-radius: 12px; }
+.meeting-tools summary { cursor: pointer; font-weight: 650; color: var(--green); }
+.meeting-tools label, .option-line { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+.meeting-tools input[type=checkbox], .option-line input { margin: 0; }
+.meeting-tools .quote { width: 100%; text-align: left; white-space: normal; margin-top: 8px; }
+article .speaker { display: inline-flex; font-size: 12px; padding: 3px 7px; margin-right: 8px; color: var(--green); }
 .controls span {
   margin-right: auto;
   color: var(--green);

@@ -40,11 +40,20 @@ class Agenda(Evidence):
     status: Literal["NOT_DISCUSSED", "IN_PROGRESS", "RESOLVED"] = "NOT_DISCUSSED"
 
 
+class DeadlineChange(Strict):
+    previous: Text
+    current: Text
+    evidence_ids: list[str]
+
+
 class Action(Evidence):
     task: Text
     assignee: Text | None = None
     deadline_raw: Text | None = None
     deadline: str | None = None
+    deadline_history: list[DeadlineChange] = []
+    proposed_deadline: Text | None = None
+    proposal_ids: list[str] = []
     status: Literal["pending", "done"] = "pending"
 
 
@@ -75,6 +84,7 @@ class Meeting(Strict):
     audio_ms: int = 0
     error: str = ""
     final: bool = False
+    reviewed: bool = False
 
 
 class Changes(Strict):
@@ -94,5 +104,48 @@ class Op(Strict):
     evidence_ids: list[str] = Field(min_length=1)
 
 
-class Result(Strict):
+class ExtractedSummary(Strict):
+    text: Text
+    evidence_ids: list[str] = Field(min_length=1)
+
+
+class DecisionFields(Strict):
+    topic: Text
+    value: Text
+    status: Literal["proposed", "confirmed"]
+
+
+class ActionFields(Strict):
+    task: Text
+    assignee: Text | None
+    deadline_raw: Text | None
+    status: Literal["pending", "done"]
+
+
+class AgendaFields(Strict):
+    status: Literal["IN_PROGRESS", "RESOLVED"]
+
+
+class DecisionUpdate(Op):
+    kind: Literal["decision"]
+    changes: DecisionFields
+
+
+class ActionUpdate(Op):
+    kind: Literal["action"]
+    changes: ActionFields
+
+
+class AgendaUpdate(Op):
+    kind: Literal["agenda"]
+    target_id: Text
+    changes: AgendaFields
+
+
+class Updates(Strict):
     operations: list[Op]
+
+
+class Result(Strict):
+    operations: list[DecisionUpdate | ActionUpdate | AgendaUpdate]
+    summary: ExtractedSummary

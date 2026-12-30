@@ -21,6 +21,8 @@ export type Action = Base & {
   assignee: string | null;
   deadline_raw: string | null;
   deadline: string | null;
+  deadline_history: { previous: string; current: string; evidence_ids: string[] }[];
+  proposed_deadline: string | null;
   status: "pending" | "done";
 };
 export type Summary = Base & { text: string };
@@ -42,6 +44,7 @@ export type Meeting = Info & {
   summary: Summary[];
   suggestions: string[];
   final: boolean;
+  reviewed: boolean;
   error: string;
   cursor: number;
 };

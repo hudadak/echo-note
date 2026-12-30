@@ -93,10 +93,77 @@ class Core(unittest.TestCase):
             mock.side_effect = [
                 reply("bad"),
                 reply(
-                    '{"operations":[{"kind":"summary","changes":{"text":"기술 제안"},"evidence_ids":["s1"]}]}'
+                    '{"summary":{"text":"기술 제안","evidence_ids":["s1"]},"operations":[]}'
                 ),
             ]
             self.assertTrue(asyncio.run(analyze(self.m, True)).final)
+            self.assertEqual(mock.await_count, 2)
+
+    def test_summary_repair(self):
+        import httpx
+
+        self.m.transcripts = [
+            Transcript(id="s4", start_ms=0, end_ms=10, text=self.quotes["s4"])
+        ]
+
+        def reply(content):
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "http://127.0.0.1"),
+                json={"message": {"content": content}},
+            )
+
+        action = '{"operations":[{"kind":"action","changes":{"task":"자료","assignee":"민지"},"evidence_ids":["s4"]}]}'
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock:
+            mock.side_effect = [
+                reply(action),
+                reply('{"text":"자료 제작 논의","evidence_ids":["s4"]}'),
+            ]
+            result = asyncio.run(analyze(self.m, True))
+            self.assertIn(
+                "summary", mock.await_args_list[0].kwargs["json"]["format"]["required"]
+            )
+            self.assertNotIn(
+                "operations",
+                mock.await_args_list[1].kwargs["json"]["format"]["properties"],
+            )
+            self.assertEqual(result.summary[0].evidence_ids, ["s4"])
+            self.assertEqual(result.action_items[0].assignee, "민지")
+            self.assertEqual(self.m.action_items, [])
+            self.assertTrue(result.final)
+            self.assertEqual(result.cursor, 1)
+            defs = mock.await_args_list[0].kwargs["json"]["format"]["$defs"]
+            decision = defs["DecisionUpdate"]["properties"]
+            self.assertEqual(decision["target_id"]["enum"], [None])
+            self.assertEqual(decision["evidence_ids"]["items"]["enum"], ["s4"])
+            self.assertEqual(defs["AgendaUpdate"]["properties"]["target_id"]["enum"], ["a"])
+
+    def test_reject_unsupported_summary(self):
+        import httpx
+
+        self.m.transcripts = [
+            Transcript(id="s4", start_ms=0, end_ms=10, text=self.quotes["s4"])
+        ]
+
+        def reply(content):
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "http://127.0.0.1"),
+                json={"message": {"content": content}},
+            )
+
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock:
+            mock.side_effect = [
+                reply(
+                    '{"summary":{"text":"  ","evidence_ids":["s4"]},"operations":[]}'
+                ),
+                reply('{"text":"내용","evidence_ids":["s4","missing"]}'),
+            ]
+            with self.assertRaises(ValueError):
+                asyncio.run(analyze(self.m, False))
+            self.assertEqual(self.m.cursor, 0)
+            self.assertEqual(self.m.summary, [])
+            self.assertFalse(self.m.final)
             self.assertEqual(mock.await_count, 2)
 
     def test_api(self):

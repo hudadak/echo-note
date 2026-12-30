@@ -1,4 +1,15 @@
 # 공통 계약 v1
+
+## Echo Note 확장
+
+- POST /api/meetings/{id}/review는 종료 및 최종 분석 후 reviewed를 true로 기록한다. 항목이나 화자 수정 시 다시 검토 전으로 돌아간다. speaker 요청의 group=true는 같은 자동 화자 라벨 전체를 변경한다.
+
+- POST /api/meetings/{id}/ask {text} → {ids}는 현재 회의 발언에서 최대 4개를 반환한다. 질문과 답변은 DB에 기록하지 않는다.
+- GET /api/voice → {windows, diarization}. PATCH /api/meetings/{id}/transcripts/{segment}/speaker {text}는 개별 발언 라벨을 수정한다.
+- POST /api/meetings/{id}/tts?approved=true {text}는 진행자 모드에서 현재 안내와 일치하는 텍스트만 로컬 WAV로 반환한다. 파일 재생 중에는 playback=true를 추가한다.
+- POST /api/meetings/{id}/diarize?approved=true&speakers=2는 종료한 회의의 16kHz mono PCM16을 받는다. speakers 2~6은 실험적 음색 군집화, 0은 선택 설치한 로컬 pyannote다. 원음을 보관하지 않는다.
+- Action에 deadline_history(이전·현재 기한과 근거 ID), proposed_deadline, proposal_ids를 추가했다. 자동 검증이 실패하면 구조화 출력과 요약을 단계별로 최대 한 번씩 재시도한다.
+
 단일 로컬 FastAPI 프로세스. JSON UTF-8. 시간은 수집한 오디오 기준 ms, 일시정지 제외.
 POST /api/meetings {title, participants:string[], agendas:string[], mode:silent|assistant|facilitator, consent:true}
 GET /api/health, GET /api/meetings, GET 또는 PATCH /api/meetings/{id}. 이하 이 경로 기준.
@@ -13,7 +24,7 @@ Agenda = title,status(NOT_DISCUSSED/IN_PROGRESS/RESOLVED)
 Action = task,assignee?,deadline_raw?,deadline?,status(pending/done). ? 는 null 허용
 Decision = topic,value,status(proposed/confirmed/superseded/conflict)
 Summary = text
-LLM 출력 {operations:[{kind:agenda|action|decision|summary,target_id:string|null,changes:object,evidence_ids:string[]}]}. 생성 ID는 서버 발급.
+LLM 출력 {summary:{text:string,evidence_ids:string[]},operations:[{kind:agenda|action|decision,target_id:string|null,changes:object,evidence_ids:string[]}]}. 생성 ID는 서버 발급.
 
 ## 호출 순서와 이벤트
 - GET /api/health의 whisper는 파일 존재, loaded는 프로세스 내 모델 로딩, ollama는 로컬 태그 목록 확인 결과다. 추론 성공 여부는 별도 진단한다.
@@ -24,7 +35,7 @@ LLM 출력 {operations:[{kind:agenda|action|decision|summary,target_id:string|nu
 - GET /api/meetings는 목록용 메타데이터를, 단건 조회와 JSON 내보내기는 전체 상태를 돌려준다. Markdown은 요약·안건·이전 결정·업무·확인 사항·발언을 포함한다. 서버 상세 스키마는 backend/schema.py, 화면 타입은 frontend/src/types.ts를 참조한다.
 
 ## 처리 및 검증
-1. Silero v6의 h, c와 직전 64 samples를 연결별로 보존한다. 32ms 프레임에서 0.5 이상이면 발언으로 보고 최대 224ms 선행 음성을 붙인다. 576ms 침묵 또는 20초에 자른다. 발화 프레임 4개보다 짧으면 버린다. STT는 백그라운드 스레드와 직렬 잠금을 사용한다. 누적된 발언 큐는 15개에서 입력 대기로 전환한다.
-2. 확정 발언마다 SQLite에 저장한다. 오디오 원본은 저장하지 않는다. 회의별 worker와 전체 LLM 잠금으로 한 번에 하나의 요청만 보낸다. cursor 이후 최대 10개, 직전 발언 최대 3개, 최근 요약 3개와 구조화 상태를 사용한다. 분석 중 신규 발언은 DB에 누적된다. 종료 시 전체 전사와 구조화 상태를 재검토한다.
+1. Silero v6의 h, c와 직전 64 samples를 연결별로 보존한다. 32ms 프레임에서 0.5 이상이면 발언으로 보고 최대 224ms 선행 음성을 붙인다. 512ms 침묵 또는 약 15초에 자른다. 발화 프레임 4개보다 짧으면 버린다. STT는 백그라운드 스레드와 직렬 잠금을 사용한다. 누적된 발언 큐는 15개에서 입력 대기로 전환한다.
+2. 확정 발언마다 SQLite에 저장한다. 오디오 원본은 저장하지 않는다. 회의별 worker와 전체 LLM 잠금으로 한 번에 하나의 요청만 보낸다. cursor 이후 최대 10개, 직전 발언 최대 3개, 구조화 상태를 사용한다. 분석 중 신규 발언은 DB에 누적된다. 종료 시 전체 전사와 구조화 상태를 재검토한다.
 3. Ollama /api/chat의 format에 Pydantic JSON Schema를 전달한다. 결과 복사본에서 필드·상태·대상 ID·실제 인용 ID를 검증한다. 담당자와 기한 원문이 인용 발언에 없으면 채택하지 않는다. 절대 날짜와 시간이 명시된 ISO 형식만 정규화한다. 명시적인 결론을 나타내는 표현이 없으면 제안 또는 논의 중으로 내린다. 같은 주제의 확정값이 달라졌지만 변경 표현이 없으면 충돌로 표시한다.
-4. 파싱이나 검증 실패 시 1회 재시도한다. 실패한 결과는 반영하지 않는다. 수동 수정과 겹치면 새 상태에서 다시 분석한다. 수동 수정은 잠금 처리한다. 누락 정보는 상태로부터 계산하므로 미논의 안건에 근거가 없을 수도 있다.
+4. 파싱이나 검증 실패 시 단계별로 1회 재시도한다. 변경 목록이 유효하고 요약만 빠졌거나 잘못되면 요약과 근거만 다시 요청한다. 둘 다 검증된 뒤 함께 저장한다. 실패한 결과는 반영하지 않는다. 수동 수정과 겹치면 새 상태에서 다시 분석한다. 수동 수정은 잠금 처리한다. 누락 정보는 상태로부터 계산하므로 미논의 안건에 근거가 없을 수도 있다.

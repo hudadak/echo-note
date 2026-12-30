@@ -30,6 +30,7 @@ def markdown(m):
         m.created_at.isoformat(),
         ", ".join(m.participants),
         "최종 분석 완료" if m.final else "최종 분석 미완료",
+        "사용자 검토 완료" if m.reviewed else "사용자 검토 전",
         m.error,
     ]
     for title, items, display in [
@@ -51,6 +52,12 @@ def markdown(m):
         lines += ["## " + title] + [
             f"- {display(x)} [{', '.join(x.evidence_ids)}]" for x in items
         ]
+    history = [
+        f"- {a.task} · {h.previous} → {h.current} [{', '.join(h.evidence_ids)}]"
+        for a in m.action_items for h in a.deadline_history
+    ]
+    if history:
+        lines += ["## 기한 변경 이력", *history]
     lines += ["## 확인 필요"] + ["- " + s for s in m.suggestions] + ["## 발언"]
     lines += [
         f"- {t.id} ({t.start_ms}–{t.end_ms} ms) {t.speaker} · {t.text}"
