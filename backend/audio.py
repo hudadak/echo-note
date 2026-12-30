@@ -3,12 +3,13 @@ from threading import Lock
 from collections import deque
 from pathlib import Path
 import sys
+
 if os.name == "nt":
     # CTranslate2 loads CUDA DLLs dynamically from the process PATH.
-    vendor = Path(sys.prefix)/"Lib/site-packages/nvidia"
+    vendor = Path(sys.prefix) / "Lib/site-packages/nvidia"
     folders = [str(d) for d in vendor.glob("*/bin") if d.is_dir()]
     if folders:
-        os.environ["PATH"] = os.pathsep.join(folders+[os.environ.get("PATH","")])
+        os.environ["PATH"] = os.pathsep.join(folders + [os.environ.get("PATH", "")])
 import numpy as np
 import onnxruntime as ort
 
@@ -17,10 +18,19 @@ from faster_whisper import WhisperModel
 from faster_whisper.vad import get_vad_model
 
 path = Path(os.getenv("WHISPER_PATH", "models/turbo"))
-if str(path).replace(chr(92),"/") == "models/turbo" and not (path/"model.bin").exists():
-    cache = Path.home()/".cache/huggingface/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo/snapshots"
+if (
+    str(path).replace(chr(92), "/") == "models/turbo"
+    and not (path / "model.bin").exists()
+):
+    cache = (
+        Path.home()
+        / ".cache/huggingface/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo/snapshots"
+    )
     for candidate in sorted(cache.glob("*")):
-        if all((candidate/f).is_file() for f in ("model.bin","tokenizer.json","config.json")):
+        if all(
+            (candidate / f).is_file()
+            for f in ("model.bin", "tokenizer.json", "config.json")
+        ):
             path = candidate
             break
 device = os.getenv("STT_DEVICE", "cuda")
@@ -47,14 +57,18 @@ def load():
 
 
 def recognize(samples, language="ko"):
-    samples = np.asarray(samples,dtype=np.float32)
-    if not samples.size or np.max(np.abs(samples)) < 1.0/32768:
+    samples = np.asarray(samples, dtype=np.float32)
+    if not samples.size or np.max(np.abs(samples)) < 1.0 / 32768:
         return ""
     load()
     with lock:
         start = time.monotonic()
         segments, _ = model.transcribe(
-            samples, language=language, beam_size=1, condition_on_previous_text=False, temperature=0.0
+            samples,
+            language=language,
+            beam_size=1,
+            condition_on_previous_text=False,
+            temperature=0.0,
         )
         text = " ".join(s.text.strip() for s in segments).strip()
         elapsed = time.monotonic() - start

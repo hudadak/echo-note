@@ -27,7 +27,7 @@ async def main():
     print("loading", audio.path, audio.device, audio.compute, flush=True)
     audio.load()
     # Force lazy CUDA libraries to load.
-    audio.recognize(np.zeros(16000, np.float32))
+    audio.recognize(np.full(16000, 0.001, np.float32))
     print("Whisper inference returned")
     with httpx.Client(trust_env=False) as client:
         tags = client.get(HOST + "/api/tags").json()["models"]

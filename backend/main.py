@@ -151,7 +151,7 @@ async def worker(id):
                 for k in ("agendas", "action_items", "decisions", "summary", "title")
             ):
                 continue
-            if not final and (now.status == "completed" or now.mode=="silent"):
+            if not final and (now.status == "completed" or now.mode == "silent"):
                 continue
             for k in (
                 "agendas",
@@ -228,44 +228,53 @@ async def guide(id: str):
 
 @app.get("/api/voice")
 async def features():
-    return {"melo":voice.configured("MELO"),"diarization":voice.configured("DIARIZATION")}
+    return {
+        "melo": voice.configured("MELO"),
+        "diarization": voice.configured("DIARIZATION"),
+    }
 
 
 @app.patch(one + "/transcripts/{segment}/speaker")
-async def speaker(id: str,segment: str,body: Note):
+async def speaker(id: str, segment: str, body: Note):
     m = await get(id)
-    row = next((r for r in m.transcripts if r.id == segment),None)
+    row = next((r for r in m.transcripts if r.id == segment), None)
     if not row:
-        raise HTTPException(404,"발언을 찾을 수 없습니다.")
-    if len(body.text)>50 or "\n" in body.text or "\r" in body.text:
-        raise HTTPException(422,"이름은 한 줄, 50자 이내로 입력하세요.")
+        raise HTTPException(404, "발언을 찾을 수 없습니다.")
+    if len(body.text) > 50 or "\n" in body.text or "\r" in body.text:
+        raise HTTPException(422, "이름은 한 줄, 50자 이내로 입력하세요.")
     row.speaker = body.text
     return await commit(m)
 
 
 @app.post(one + "/tts")
-async def speech(id: str,body: Note,approved: bool=False):
+async def speech(id: str, body: Note, approved: bool = False):
     m = await get(id)
-    if not approved or m.mode!="facilitator" or m.status not in ("paused","ready") or recorders:
-        raise HTTPException(409,"녹음을 멈추고 진행자 모드에서 승인하세요.")
+    if (
+        not approved
+        or m.mode != "facilitator"
+        or m.status not in ("paused", "ready")
+        or recorders
+    ):
+        raise HTTPException(409, "녹음을 멈추고 진행자 모드에서 승인하세요.")
     if body.text != (await guide(id))["text"].strip():
-        raise HTTPException(409,"최신 안내를 다시 확인하세요.")
-    return Response(await voice.process("MELO",body.text.encode()),media_type="audio/wav")
+        raise HTTPException(409, "최신 안내를 다시 확인하세요.")
+    return Response(
+        await voice.process("MELO", body.text.encode()), media_type="audio/wav"
+    )
 
 
 @app.post(one + "/diarize")
-async def diarize(id: str,req: Request,approved: bool=False):
+async def diarize(id: str, req: Request, approved: bool = False):
     m = await get(id)
-    if not approved or m.status!="completed":
-        raise HTTPException(409,"종료 후 화자 분리를 승인하세요.")
+    if not approved or m.status != "completed":
+        raise HTTPException(409, "종료 후 화자 분리를 승인하세요.")
     size = m.audio_ms * 32
     if not 0 < size <= voice.limit or req.headers.get("content-length") != str(size):
-        raise HTTPException(422,"회의 오디오 길이가 다르거나 30분을 초과했습니다.")
-    turns = await voice.process("DIARIZATION",await req.body())
+        raise HTTPException(422, "회의 오디오 길이가 다르거나 30분을 초과했습니다.")
+    turns = await voice.process("DIARIZATION", await req.body())
     m = await get(id)
     assign(m.transcripts, turns)
     return await commit(m)
-
 
 
 @app.patch(one)

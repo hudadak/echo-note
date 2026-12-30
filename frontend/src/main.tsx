@@ -1,4 +1,4 @@
-import {GuideVoice} from "./Voice";
+import { GuideVoice } from "./Voice";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -330,7 +330,8 @@ function Setup({ open }: { open: (id: string) => void }) {
             </button>
             <p>
               <LockKeyhole />
-              음성은 이 기기에서 처리합니다. 화자 분리를 선택하면 이 탭에 임시 보관합니다.
+              음성은 이 기기에서 처리합니다. 화자 분리를 선택하면 이 탭에 임시
+              보관합니다.
             </p>
             {err && <aside>{err}</aside>}
           </div>
@@ -514,29 +515,48 @@ function Item({
 }
 function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
   const path = base + "/" + id;
-  const [device,choose]=useState("");
-  const [inputs,list]=useState<MediaDeviceInfo[]>([]);
-  const [speaking,say]=useState(false);
-  const [options,configure]=useState({melo:false,diarization:false});
-  const [keep,retain]=useState(false);
-  const frames=useRef<ArrayBuffer[]>([]);
-  const [separating,separate]=useState(false);
-  useEffect(()=>{
-    const refresh=()=>navigator.mediaDevices?.enumerateDevices().then(ds=>list(ds.filter(d=>d.kind==="audioinput" && d.deviceId))).catch(()=>{});
+  const [device, choose] = useState("");
+  const [inputs, list] = useState<MediaDeviceInfo[]>([]);
+  const [speaking, say] = useState(false);
+  const [options, configure] = useState({ melo: false, diarization: false });
+  const [keep, retain] = useState(false);
+  const frames = useRef<ArrayBuffer[]>([]);
+  const [separating, separate] = useState(false);
+  useEffect(() => {
+    const refresh = () =>
+      navigator.mediaDevices
+        ?.enumerateDevices()
+        .then((ds) =>
+          list(ds.filter((d) => d.kind === "audioinput" && d.deviceId)),
+        )
+        .catch(() => {});
     refresh();
     window.speechSynthesis?.getVoices();
-    navigator.mediaDevices?.addEventListener("devicechange",refresh);
-    api("/api/voice").then(configure).catch(()=>{});
-    return ()=>{navigator.mediaDevices?.removeEventListener("devicechange",refresh);frames.current=[]};
-  },[id]);
-  async function split(){
-    separate(true);error("");
-    try{
-      const r=await fetch(path+"/diarize?approved=true",{method:"POST",body:new Blob(frames.current)});
-      if(!r.ok)throw Error((await r.json()).detail);
-      frames.current=[];retain(false);
-    }catch(e){error((e as Error).message)}
-    finally{separate(false)}
+    navigator.mediaDevices?.addEventListener("devicechange", refresh);
+    api("/api/voice")
+      .then(configure)
+      .catch(() => {});
+    return () => {
+      navigator.mediaDevices?.removeEventListener("devicechange", refresh);
+      frames.current = [];
+    };
+  }, [id]);
+  async function split() {
+    separate(true);
+    error("");
+    try {
+      const r = await fetch(path + "/diarize?approved=true", {
+        method: "POST",
+        body: new Blob(frames.current),
+      });
+      if (!r.ok) throw Error((await r.json()).detail);
+      frames.current = [];
+      retain(false);
+    } catch (e) {
+      error((e as Error).message);
+    } finally {
+      separate(false);
+    }
   }
   const [m, set] = useState<Meeting>(),
     [err, error] = useState(""),
@@ -598,7 +618,7 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
     wait(true);
     error("");
     try {
-      let discard=false;
+      let discard = false;
       mic.current = await microphone(
         socket.current!,
         () => api(path + "/start", {}),
@@ -606,16 +626,26 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
           error("마이크 또는 네트워크 연결을 확인하세요.");
           void stop("pause");
         },
-        meter,device,(data)=>{
-          if(!keep || !frames.current)return;
-          if(frames.current.length>=56250){
-            frames.current=[];retain(false);error("30분을 초과해 화자 분리용 임시 음성을 비웠습니다.");
-            discard=true;return;
+        meter,
+        device,
+        (data) => {
+          if (!keep || !frames.current) return;
+          if (frames.current.length >= 56250) {
+            frames.current = [];
+            retain(false);
+            error("30분을 초과해 화자 분리용 임시 음성을 비웠습니다.");
+            discard = true;
+            return;
           }
-          if(!discard)frames.current.push(data);
+          if (!discard) frames.current.push(data);
         },
       );
-      navigator.mediaDevices.enumerateDevices().then(ds=>list(ds.filter(d=>d.kind==="audioinput" && d.deviceId))).catch(()=>{});
+      navigator.mediaDevices
+        .enumerateDevices()
+        .then((ds) =>
+          list(ds.filter((d) => d.kind === "audioinput" && d.deviceId)),
+        )
+        .catch(() => {});
       record(mic.current.name || "기본 마이크");
     } catch (e) {
       error("마이크 연결 실패 · " + (e as Error).message);
@@ -685,7 +715,8 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
           </div>
         ) : (
           <select
-            aria-label="AI 참여 모드" disabled={speaking}
+            aria-label="AI 참여 모드"
+            disabled={speaking}
             value={m.mode}
             onChange={(e) => {
               show("");
@@ -702,17 +733,50 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
           </select>
         )}
       </div>
-      {!done && !recording && <div className="voicebox">
-        <select aria-label="입력 장치" disabled={busy} value={device} onChange={e=>choose(e.target.value)}>
-          <option value="">기본 마이크</option>
-          {inputs.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||"마이크 "+(i+1)}</option>)}
-        </select>
-        {options.diarization && m.status==="ready" && <label><input type="checkbox" disabled={busy} checked={keep} onChange={e=>retain(e.target.checked)}/> 참가자 동의 후 화자 분리용 음성을 이 탭에 임시 보관 (최대 30분)</label>}
-      </div>}
-      {done && keep && <div className="voicebox">
-        <button disabled={separating} onClick={split}>{separating?"화자 분리 중…":"자동 화자 분리 실행"}</button>
-        <button disabled={separating} onClick={()=>{frames.current=[];retain(false)}}>임시 음성 삭제</button>
-      </div>}
+      {!done && !recording && (
+        <div className="voicebox">
+          <select
+            aria-label="입력 장치"
+            disabled={busy}
+            value={device}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">기본 마이크</option>
+            {inputs.map((d, i) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label || "마이크 " + (i + 1)}
+              </option>
+            ))}
+          </select>
+          {options.diarization && m.status === "ready" && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={keep}
+                onChange={(e) => retain(e.target.checked)}
+              />{" "}
+              참가자 동의 후 화자 분리용 음성을 이 탭에 임시 보관 (최대 30분)
+            </label>
+          )}
+        </div>
+      )}
+      {done && keep && (
+        <div className="voicebox">
+          <button disabled={separating} onClick={split}>
+            {separating ? "화자 분리 중…" : "자동 화자 분리 실행"}
+          </button>
+          <button
+            disabled={separating}
+            onClick={() => {
+              frames.current = [];
+              retain(false);
+            }}
+          >
+            임시 음성 삭제
+          </button>
+        </div>
+      )}
       {!done && (
         <div className="controls">
           {recording ? (
@@ -747,7 +811,10 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
               </>
             )}
           </button>
-          <button disabled={busy || !online || speaking} onClick={() => stop("stop")}>
+          <button
+            disabled={busy || !online || speaking}
+            onClick={() => stop("stop")}
+          >
             <Square />
             회의 종료
           </button>
@@ -787,11 +854,25 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
             {m.transcripts.map((t) => (
               <article key={t.id} id={t.id}>
                 <p>
-                  <button className="speaker-edit" title="화자 이름 수정" onClick={()=>{
-                    const name=prompt("이 발언의 화자 이름",t.speaker==="Unknown"?"":t.speaker);
-                    if(name?.trim())api(path+"/transcripts/"+t.id+"/speaker",{text:name.trim()},"PATCH").catch(e=>error(e.message));
-                  }}>{t.speaker==="Unknown"?"화자 지정":t.speaker} ✎</button>　{duration(t.start_ms)} – {duration(t.end_ms)}　
-                  {t.id}
+                  <button
+                    className="speaker-edit"
+                    title="화자 이름 수정"
+                    onClick={() => {
+                      const name = prompt(
+                        "이 발언의 화자 이름",
+                        t.speaker === "Unknown" ? "" : t.speaker,
+                      );
+                      if (name?.trim())
+                        api(
+                          path + "/transcripts/" + t.id + "/speaker",
+                          { text: name.trim() },
+                          "PATCH",
+                        ).catch((e) => error(e.message));
+                    }}
+                  >
+                    {t.speaker === "Unknown" ? "화자 지정" : t.speaker} ✎
+                  </button>
+                  　{duration(t.start_ms)} – {duration(t.end_ms)}　{t.id}
                 </p>
                 {t.text}
               </article>
@@ -834,7 +915,10 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
             </small>
           </h2>
           {m.transcripts.length > 0 && (
-            <p className="mt-3">AI가 발언을 잘못 해석할 수 있습니다. 근거 ID를 눌러 원문과 대조하세요.</p>
+            <p className="mt-3">
+              AI가 발언을 잘못 해석할 수 있습니다. 근거 ID를 눌러 원문과
+              대조하세요.
+            </p>
           )}
           {!done && m.mode === "facilitator" && (
             <div>
@@ -847,8 +931,18 @@ function Workspace({ id, block }: { id: string; block: (v: boolean) => void }) {
               >
                 진행 상황 안내
               </button>
-              {guide && <GuideVoice text={guide} path={path} melo={options.melo}
-                disabled={busy||!!recording||m.status==="live"||!online} report={error} active={say}/>}
+              {guide && (
+                <GuideVoice
+                  text={guide}
+                  path={path}
+                  melo={options.melo}
+                  disabled={
+                    busy || !!recording || m.status === "live" || !online
+                  }
+                  report={error}
+                  active={say}
+                />
+              )}
             </div>
           )}
           {(done || m.mode !== "silent") && !!m.suggestions.length && (

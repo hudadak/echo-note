@@ -4,7 +4,7 @@ export async function microphone(
   lost: () => void,
   level: (n: number) => void,
   deviceId: string,
-  onFrame: (data:ArrayBuffer)=>void,
+  onFrame: (data: ArrayBuffer) => void,
 ) {
   const ctx = new AudioContext({ sampleRate: 16000 });
   let stream: MediaStream | undefined;
@@ -18,7 +18,11 @@ export async function microphone(
   try {
     await ctx.resume();
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { deviceId: deviceId ? {exact:deviceId} : undefined, channelCount: 1, echoCancellation: true },
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        channelCount: 1,
+        echoCancellation: true,
+      },
     });
     const track = stream.getAudioTracks()[0];
     await ctx.audioWorklet.addModule("/pcm.js");
